@@ -1,0 +1,9 @@
+The low-level PKCS #11 binding is adapted from the OASIS PKCS #11 3.2 Standard headers:
+https://docs.oasis-open.org/pkcs11/pkcs11-spec/v3.2/os/include/pkcs11-v3.2/
+
+Copyright (c) OASIS Open 2016, 2019, 2024. All Rights Reserved.
+Distributed under the terms of the OASIS IPR Policy:
+http://www.oasis-open.org/policies-guidelines/ipr
+
+The original notice is retained in the low-level source and compiled JavaScript.
+PKCS #11 provider libraries are not included in this package.

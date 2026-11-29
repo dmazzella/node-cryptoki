@@ -1,0 +1,31 @@
+name: node-cryptoki
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install system SoftHSM2
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y softhsm2
+      - name: Install macOS SoftHSM2 fallback
+        if: runner.os == 'macOS'
+        run: brew install softhsm
+      - run: npm test
+      - run: npm run test:mirrored
