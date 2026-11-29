@@ -15,8 +15,9 @@ await describe("ECDSA", async () => {
   });
 
   await describe("ECDSA", async () => {
-    await it("P256 SHA256 raw r||s signature verifies independently and keys destroy", async () => {
+    await it("P256 SHA256 raw r||s signature verifies independently and keys destroy", async (t) => {
       await using test = await openTestSession();
+      if (await skipIfMissing(t, test.slot, ck.CKM_EC_KEY_PAIR_GEN, ck.CKM_ECDSA_SHA256)) return;
       const { publicKey, privateKey } = await generateP256KeyPair(test.session);
       const data = Buffer.from("node-cryptoki ECDSA test");
       const signature = await privateKey.sign(data, "SHA-256");
@@ -25,8 +26,9 @@ await describe("ECDSA", async () => {
       await privateKey.destroy();
       await publicKey.destroy();
     });
-    await it("token rejects a tampered SHA256 signature", async () => {
+    await it("token rejects a tampered SHA256 signature", async (t) => {
       await using test = await openTestSession();
+      if (await skipIfMissing(t, test.slot, ck.CKM_EC_KEY_PAIR_GEN, ck.CKM_ECDSA_SHA256)) return;
       const { publicKey, privateKey } = await generateP256KeyPair(test.session);
       const data = Buffer.from("node-cryptoki ECDSA verify");
       const signature = await privateKey.sign(data, "SHA-256");

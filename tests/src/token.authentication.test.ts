@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { constants, publicEncrypt, randomBytes, verify } from "node:crypto";
 import { describe, it } from "node:test";
 import { ck } from "@node-ctypes/cryptoki/low-level";
-import { openTestSession } from "./support/index.ts";
+import { openTestSession, skipIfMissing } from "./support/index.ts";
 import { ec, isolatedMutation, nodeEc, nodeRsa, rsa } from "./support/object-fixtures.ts";
 
 const mechanism = "PKCS1v15(SHA-256)";
@@ -26,7 +26,8 @@ await describe("Context-specific authentication CKA_ALWAYS_AUTHENTICATE", async 
   await it("RSA multipart signature authenticates once per operation, including reuse", async () => {
     await using test = await openTestSession();
     const { publicKey, privateKey } = await authenticatedRsa(test.session);
-    const message = randomBytes(300), key = nodeRsa(publicKey.modulus);
+    const message = randomBytes(300),
+      key = nodeRsa(publicKey.modulus);
     const unauthenticated = await privateKey.createSign(mechanism);
     await assert.rejects(unauthenticated.update(message), userNotLoggedIn);
     const signer = await privateKey.createSign(mechanism, { pin: test.config.pin });
@@ -59,8 +60,9 @@ await describe("Context-specific authentication CKA_ALWAYS_AUTHENTICATE", async 
     assert.deepEqual(await decryptor.decrypt(), message);
   });
 
-  await it("ECDSA signature needs the context-specific PIN", async () => {
+  await it("ECDSA signature needs the context-specific PIN", async (t) => {
     await using test = await openTestSession();
+    if (await skipIfMissing(t, test.slot, ck.CKM_EC_KEY_PAIR_GEN, ck.CKM_ECDSA_SHA256)) return;
     const { publicKey, privateKey } = await ec(test.session, { alwaysAuthenticate: true });
     assert.equal(privateKey.alwaysAuthenticate, true);
     const message = randomBytes(64);
@@ -94,8 +96,11 @@ await describe("Context-specific authentication CKA_ALWAYS_AUTHENTICATE", async 
   });
 
   for (const [label, invalid] of [
-    ["numeric PIN", { pin: 123 }], ["empty object", {}], ["bare PIN string", "12345678"],
-    ["unknown option", { pin: "1234", extra: true }], ["false protected path", { protectedAuthenticationPath: false }],
+    ["numeric PIN", { pin: 123 }],
+    ["empty object", {}],
+    ["bare PIN string", "12345678"],
+    ["unknown option", { pin: "1234", extra: true }],
+    ["false protected path", { protectedAuthenticationPath: false }],
   ] as const) {
     await it(`rejects invalid authentication: ${label}`, async () => {
       await using test = await openTestSession();

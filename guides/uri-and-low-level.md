@@ -27,6 +27,7 @@ for (const { slot, session, objects } of resolution.matches) {
 ```
 
 - `resolution` owns sessions it opened (and the `Module` only if `resolve()` loaded it itself), closing them cleanly on `await using`.
+- A `Module` loaded from `module-path`/`module-name` uses `moduleOptions` (as `Module.load()` options): pass the provider ABI there, e.g. `resolve({ moduleOptions: { types: ck.createTypes({ packing: process.platform === "win32" ? 1 : null }) } })` for SoftHSM2 on Linux and macOS.
 - `URI.toString()` preserves binary `id` and vendor `Buffer` attributes using uppercase percent-encoding (`%XX`).
 - `pin-source=file:...` and `pin-source=env:...` are gated by `allowedPinSources`, and temporary PIN buffers are wiped in `finally`.
 

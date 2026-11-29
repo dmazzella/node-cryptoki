@@ -700,6 +700,8 @@ Le policy effettive di `URI.resolve(options)` sono:
   Senza di esso, `module-path` deve essere assoluto; se indica una directory
   deve essere accompagnato da `module-name`. La ricerca per nome usa solo
   `moduleSearchPaths` assoluti e le varianti di nome previste dal resolver.
+  Il modulo così caricato riceve `options.moduleOptions` (le opzioni di
+  `Module.load`, compresi i `types` con il packing del provider).
 - `Never` non legge il PIN; le altre policy danno precedenza a `options.pin`,
   poi `pin-value`, poi `pin-source`. `allowedPinSources: []` disabilita
   le sorgenti, non un PIN esplicito o `pin-value`.

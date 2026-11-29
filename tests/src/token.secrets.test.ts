@@ -5,10 +5,9 @@ import { randomBytes, verify as nodeVerify } from "node:crypto";
 import { describe, it } from "node:test";
 
 import { cryptoki } from "@node-ctypes/cryptoki";
-import { openTestToken, skipIfDestructive, testConfig, toNodeRsaPublicKey } from "./support/index.ts";
+import { openTestToken, skipIfDestructive, testConfig, testTypes, toNodeRsaPublicKey } from "./support/index.ts";
 
-const isUserState = (state: bigint) =>
-  state === cryptoki.SessionState.RoUserFunctions || state === cryptoki.SessionState.RwUserFunctions;
+const isUserState = (state: bigint) => state === cryptoki.SessionState.RoUserFunctions || state === cryptoki.SessionState.RwUserFunctions;
 
 // PINs may be Buffers: the caller can wipe them with fill(0), which a JS string does not allow
 await describe("PINs as string or Buffer (SoftHSM2)", async () => {
@@ -109,9 +108,7 @@ await describe("PINs as string or Buffer (SoftHSM2)", async () => {
 
   await it("URI.resolve accepts a Buffer PIN", async () => {
     const config = testConfig();
-    await using resolution = await new cryptoki.URI(
-      `pkcs11:token=${encodeURIComponent(config.tokenLabel)}?module-path=${encodeURIComponent(config.modulePath)}`,
-    ).resolve({ pin: Buffer.from(config.pin) });
+    await using resolution = await new cryptoki.URI(`pkcs11:token=${encodeURIComponent(config.tokenLabel)}?module-path=${encodeURIComponent(config.modulePath)}`).resolve({ pin: Buffer.from(config.pin), moduleOptions: { types: testTypes() } });
 
     assert.ok(resolution.matches.length > 0, "the test token matches");
     for (const { session } of resolution.matches) {

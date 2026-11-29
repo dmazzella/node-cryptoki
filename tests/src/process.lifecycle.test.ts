@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { setImmediate as nextImmediate } from "node:timers/promises";
 
 import { cryptoki } from "@node-ctypes/cryptoki";
-import { findTestSlot, generateRsaKeyPair, openTestToken, testConfig } from "./support/index.ts";
+import { findTestSlot, generateRsaKeyPair, openTestToken, testConfig, testTypes } from "./support/index.ts";
 
 // Runs the GC and lets the deferred N-API finalizers execute
 const collectGarbage = async () => {
@@ -31,7 +31,6 @@ const createRandomOnTemporarySession = async (slot: InstanceType<typeof cryptoki
   return new cryptoki.Random(temporary);
 };
 await describe("Lifecycle (SoftHSM2)", async () => {
-
   await it("closing an adopted Session retires all aliases", async (t) => {
     if (testConfig().provider !== "softhsm") {
       t.skip("requires SoftHSM2");
@@ -121,8 +120,8 @@ await describe("Lifecycle (SoftHSM2)", async () => {
   });
 
   await it("two Modules on the same library coexist", async () => {
-    const first = await cryptoki.Module.load(testConfig().modulePath);
-    await using second = await cryptoki.Module.load(testConfig().modulePath);
+    const first = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
+    await using second = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
 
     assert.ok(await findTestSlot(first));
     await first.release(true);
@@ -132,14 +131,14 @@ await describe("Lifecycle (SoftHSM2)", async () => {
   });
 
   await it("reload keeps the module usable", async () => {
-    await using p11module = await cryptoki.Module.load(testConfig().modulePath);
+    await using p11module = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
     await p11module.reload();
 
     assert.ok(await findTestSlot(p11module));
   });
 
   await it("concurrent reloads run one after the other", async () => {
-    await using p11module = await cryptoki.Module.load(testConfig().modulePath);
+    await using p11module = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
     // they used to reject with "lifecycle is busy" when they overlapped
     await Promise.all([p11module.reload(), p11module.reload(), p11module.reload()]);
 
@@ -148,7 +147,7 @@ await describe("Lifecycle (SoftHSM2)", async () => {
 
   await it("reload and release called together are serialized, release wins", async () => {
     for (let round = 0; round < 5; round++) {
-      const p11module = await cryptoki.Module.load(testConfig().modulePath);
+      const p11module = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
       const [reload, release] = await Promise.allSettled([p11module.reload(), p11module.release(true)]);
 
       assert.equal(release.status, "fulfilled", `round ${round}: release`);
@@ -166,8 +165,8 @@ await describe("Lifecycle (SoftHSM2)", async () => {
       return;
     }
     // B keeps the library initialized: reloading A retires its runtime without C_Finalize
-    const moduleA = await cryptoki.Module.load(testConfig().modulePath);
-    const moduleB = await cryptoki.Module.load(testConfig().modulePath);
+    const moduleA = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
+    const moduleB = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
     try {
       const session = await cryptoki.Session.open(await findTestSlot(moduleA), false);
       assert.notEqual(await session.getHandle(), 0n);

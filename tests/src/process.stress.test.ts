@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { inspect } from "node:util";
 
 import { cryptoki } from "@node-ctypes/cryptoki";
-import { findTestSlot, testConfig } from "./support/index.ts";
+import { findTestSlot, testConfig, testTypes } from "./support/index.ts";
 
 const CYCLES = 1000;
 
@@ -13,7 +13,7 @@ await describe("Load and unload (SoftHSM2)", async () => {
     const errors: string[] = [];
 
     for (let cycle = 0; cycle < CYCLES; cycle++) {
-      const p11module = await cryptoki.Module.load(testConfig().modulePath);
+      const p11module = await cryptoki.Module.load(testConfig().modulePath, { types: testTypes() });
       try {
         const slot = await findTestSlot(p11module);
         assert.ok(((await slot.getSlotInfo()).flags.value & cryptoki.Flag.TokenPresent) !== 0n);

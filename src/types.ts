@@ -143,6 +143,8 @@ export interface UriResolveOptions {
   allowedPinSources?: ("file" | "env")[];
   pin?: Pin;
   moduleSearchPaths?: string[];
+  /** Options for the Module loaded from module-path/module-name, such as the provider `types` (struct packing). */
+  moduleOptions?: ModuleOptions;
   readOnly?: boolean;
   userType?: bigint;
 }

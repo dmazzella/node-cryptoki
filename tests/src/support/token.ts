@@ -14,11 +14,16 @@ export async function findTestSlot(module: Module): Promise<Slot> {
 }
 
 let types: ck.CryptokiTypes | undefined;
+// PKCS #11 structures are packed on Windows and natively aligned elsewhere (SoftHSM2 included).
+export function testTypes(): ck.CryptokiTypes {
+  types ??= ck.createTypes({ packing: process.platform === "win32" ? 1 : null });
+  return types;
+}
+
 export async function openTestToken() {
   await using resources = new AsyncDisposableStack();
   const config = testConfig();
-  types ??= ck.createTypes({ packing: process.platform === "win32" ? 1 : null });
-  const module = resources.use(await cryptoki.Module.load(config.modulePath, { version: config.provider === "softhsm" ? "2.20" : "auto", types }));
+  const module = resources.use(await cryptoki.Module.load(config.modulePath, { version: config.provider === "softhsm" ? "2.20" : "auto", types: testTypes() }));
   const slot = await findTestSlot(module);
   const cleanup = resources.move();
   return { config, module, slot, [Symbol.asyncDispose]: () => cleanup.disposeAsync() };

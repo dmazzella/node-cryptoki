@@ -253,7 +253,7 @@ export class URI {
           path = paths.flatMap((directory) => names.map((name) => join(directory, name))).find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
         }
         if (!path) throw new Error("URI resolution requires a Module or a resolvable module-path/module-name");
-        module = await Module.load(path);
+        module = await Module.load(path, options.moduleOptions ?? {});
         owned = true;
       }
       const info = await module.getInfo();
