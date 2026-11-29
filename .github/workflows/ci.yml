@@ -16,8 +16,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: "24"
       - run: npm install --ignore-scripts --no-audit --no-fund
@@ -29,3 +29,28 @@ jobs:
         run: brew install softhsm
       - run: npm test
       - run: npm run test:mirrored
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm Trusted Publishing (OIDC), no token secret
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm install -g npm@^11.5.1 # Trusted Publishing requires npm 11.5.1+
+      - name: Validate release tag
+        run: test "refs/tags/v$(node -p "require('./package.json').version")" = "$GITHUB_REF"
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      # The package job already ran the SoftHSM2 suites on every OS: skip prepublishOnly.
+      - name: Publish
+        run: |
+          tag=latest
+          case "$(node -p "require('./package.json').version")" in *-*) tag=next ;; esac
+          npm publish --access public --provenance --ignore-scripts --tag "$tag"
