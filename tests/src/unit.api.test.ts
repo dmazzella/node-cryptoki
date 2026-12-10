@@ -7,7 +7,8 @@ import { checkResult, nativeError } from "../../dist/native.js";
 
 await describe("Public API, ctypes ABI and URI validation", async () => {
   await it("ESM entry exposes the existing high-level API and frozen namespace", () => {
-    assert.equal(Object.keys(api).length, 52);
+    assert.equal(Object.keys(api).length, 53);
+    assert.equal(api.version, "0.1.0");
     assert(Object.isFrozen(api.cryptoki));
     for (const [name, value] of Object.entries(api.cryptoki)) assert.equal(Reflect.get(api, name), value, name);
   });

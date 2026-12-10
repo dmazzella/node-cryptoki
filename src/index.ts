@@ -148,6 +148,7 @@ export const cryptoki = JSObject.freeze({
   AesMechanism,
   WrapKeyMechanism,
   EcdhMechanism,
+  version: "0.1.0",
 });
 
 export const version = "0.1.0";
