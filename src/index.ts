@@ -150,6 +150,8 @@ export const cryptoki = JSObject.freeze({
   EcdhMechanism,
 });
 
+export const version = "0.1.0";
+
 export declare namespace cryptoki {
   type Module = InstanceType<typeof cryptoki.Module>;
   type Slot = InstanceType<typeof cryptoki.Slot>;
