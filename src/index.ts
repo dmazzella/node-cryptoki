@@ -148,10 +148,10 @@ export const cryptoki = JSObject.freeze({
   AesMechanism,
   WrapKeyMechanism,
   EcdhMechanism,
-  version: "0.1.0",
+  version: "0.1.1",
 });
 
-export const version = "0.1.0";
+export const version = "0.1.1";
 
 export declare namespace cryptoki {
   type Module = InstanceType<typeof cryptoki.Module>;
