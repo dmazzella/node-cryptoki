@@ -2,13 +2,13 @@ import { endianness } from "node:os";
 import { ck } from "./low-level/index.ts";
 import * as ctypes from "node-ctypes";
 import type { Session, SharedObject } from "./runtime.ts";
-import type { AttributeValue, ObjectProperty, PropertyValue, CreationDetails, Pkcs11Object, Authentication, AesParameters, AesMultipartParameters } from "./types.ts";
+import type { AttributeValue, ObjectProperty, PropertyValue, CreationDetails, Pkcs11Object, Authentication, AesParameters, AesMultipartParameters, PqcSignParameters } from "./types.ts";
 import { AttributeType, named, JSObject, PublicPointEncoding, hashData, KeyDerivation, constant } from "./constants.ts";
 import { identifier, pinCopy, bytes, output, nonNullBuffer, nativeError, voidPointer } from "./native.ts";
 import type { Native, NativeTypes, Ulong } from "./native.ts";
 import { getSessionState, hasSession, sessionRun, stateOf, construction, run, getSessionOwner, retainSession, finishAbandonedOperation, operationBusy } from "./runtime.ts";
 import type { MechanismBuilder, Operation, Mechanism } from "./mechanisms.ts";
-import { wrapMechanism, aesMechanism, rsaMechanism, ecMechanism, mechanism } from "./mechanisms.ts";
+import { wrapMechanism, aesMechanism, rsaMechanism, ecMechanism, mldsaMechanism, slhdsaMechanism, mechanism } from "./mechanisms.ts";
 
 interface ObjectState {
   session: Session;
@@ -28,7 +28,7 @@ const attributeKinds = new Map<bigint, string>();
 for (const [kind, names] of [
   [
     "ulong",
-    "Class CertificateType CertificateCategory JavaMidpSecurityDomain NameHashAlgorithm KeyType ModulusBits PrimeBits SubprimeBits ValueBits ValueLen KeyGenMechanism AuthPinFlags OtpFormat OtpLength OtpTimeInterval OtpChallengeRequirement OtpTimeRequirement OtpCounterRequirement OtpPinRequirement HwFeatureType PixelX PixelY Resolution CharRows CharColumns BitsPerPixel MechanismType ProfileId X2RatchetBagSize X2RatchetNr X2RatchetNs X2RatchetPns HssLevels HssLmsType HssLmotsType HssKeysRemaining",
+    "Class CertificateType CertificateCategory JavaMidpSecurityDomain NameHashAlgorithm KeyType ModulusBits PrimeBits SubprimeBits ValueBits ValueLen KeyGenMechanism AuthPinFlags OtpFormat OtpLength OtpTimeInterval OtpChallengeRequirement OtpTimeRequirement OtpCounterRequirement OtpPinRequirement HwFeatureType PixelX PixelY Resolution CharRows CharColumns BitsPerPixel MechanismType ProfileId ParameterSet X2RatchetBagSize X2RatchetNr X2RatchetNs X2RatchetPns HssLevels HssLmsType HssLmotsType HssKeysRemaining",
   ],
   [
     "bool",
@@ -369,6 +369,10 @@ async function classifyObject(native: Native, session: Session, handle: bigint, 
     if (kind === ck.CKK_RSA && objectClass === ck.CKO_PRIVATE_KEY) Type = RsaPrivateKey;
     if (kind === ck.CKK_EC && objectClass === ck.CKO_PUBLIC_KEY) Type = EcdsaPublicKey;
     if (kind === ck.CKK_EC && objectClass === ck.CKO_PRIVATE_KEY) Type = EcdsaPrivateKey;
+    if (kind === ck.CKK_ML_DSA && objectClass === ck.CKO_PUBLIC_KEY) Type = MlDsaPublicKey;
+    if (kind === ck.CKK_ML_DSA && objectClass === ck.CKO_PRIVATE_KEY) Type = MlDsaPrivateKey;
+    if (kind === ck.CKK_SLH_DSA && objectClass === ck.CKO_PUBLIC_KEY) Type = SlhDsaPublicKey;
+    if (kind === ck.CKK_SLH_DSA && objectClass === ck.CKO_PRIVATE_KEY) Type = SlhDsaPrivateKey;
   }
   const result = Type === Object ? new Object(session, key) : objectFactories.get(Type)!(session, key);
   try {
@@ -379,7 +383,17 @@ async function classifyObject(native: Native, session: Session, handle: bigint, 
     if (!(error instanceof ck.CryptokiError) || error.rv !== ck.CKR_ATTRIBUTE_TYPE_INVALID) throw error;
   }
   const cache = objects.get(result)!.cache;
-  if (keyTypeValue !== undefined && (Type === RsaPublicKey || Type === RsaPrivateKey || Type === EcdsaPublicKey || Type === EcdsaPrivateKey)) {
+  if (
+    keyTypeValue !== undefined &&
+    (Type === RsaPublicKey ||
+      Type === RsaPrivateKey ||
+      Type === EcdsaPublicKey ||
+      Type === EcdsaPrivateKey ||
+      Type === MlDsaPublicKey ||
+      Type === MlDsaPrivateKey ||
+      Type === SlhDsaPublicKey ||
+      Type === SlhDsaPrivateKey)
+  ) {
     cache.set(ck.CKA_KEY_TYPE, keyTypeValue);
   }
   const fields =
@@ -391,7 +405,11 @@ async function classifyObject(native: Native, session: Session, handle: bigint, 
           ? [ck.CKA_ID, ck.CKA_LABEL, ck.CKA_EC_PARAMS, ck.CKA_EC_POINT]
           : Type === EcdsaPrivateKey
             ? [ck.CKA_ID, ck.CKA_LABEL, ck.CKA_EC_PARAMS]
-            : [];
+            : Type === MlDsaPublicKey || Type === SlhDsaPublicKey
+              ? [ck.CKA_ID, ck.CKA_LABEL, ck.CKA_PARAMETER_SET, ck.CKA_VALUE]
+              : Type === MlDsaPrivateKey || Type === SlhDsaPrivateKey
+                ? [ck.CKA_ID, ck.CKA_LABEL, ck.CKA_PARAMETER_SET]
+                : [];
   if (fields.length > 0) {
     const batch = await readClassificationBatch(native, handle, key, fields);
     for (const [type, value] of batch) cache.set(type, value);
@@ -405,7 +423,7 @@ async function classifyObject(native: Native, session: Session, handle: bigint, 
       cache.set(ck.CKA_EC_POINT, Buffer.alloc(0));
     }
   }
-  if (Type === RsaPrivateKey || Type === EcdsaPrivateKey) {
+  if (Type === RsaPrivateKey || Type === EcdsaPrivateKey || Type === MlDsaPrivateKey || Type === SlhDsaPrivateKey) {
     try {
       cache.set(ck.CKA_ALWAYS_AUTHENTICATE, await classificationAttribute(native, handle, key, ck.CKA_ALWAYS_AUTHENTICATE));
     } catch (error) {
@@ -939,6 +957,133 @@ export class EcdsaPrivateKey extends PrivateKey {
   }
 }
 
+const ML_DSA_SPKI_SPEC = new Map<bigint, { oidLastByte: number; keyLength: number }>([
+  [ck.CKP_ML_DSA_44, { oidLastByte: 0x11, keyLength: 1312 }],
+  [ck.CKP_ML_DSA_65, { oidLastByte: 0x12, keyLength: 1952 }],
+  [ck.CKP_ML_DSA_87, { oidLastByte: 0x13, keyLength: 2592 }],
+]);
+
+const SLH_DSA_SPKI_SPEC = new Map<bigint, { oidLastByte: number; keyLength: number }>([
+  [ck.CKP_SLH_DSA_SHA2_128S, { oidLastByte: 0x14, keyLength: 32 }],
+  [ck.CKP_SLH_DSA_SHA2_128F, { oidLastByte: 0x15, keyLength: 32 }],
+  [ck.CKP_SLH_DSA_SHA2_192S, { oidLastByte: 0x16, keyLength: 48 }],
+  [ck.CKP_SLH_DSA_SHA2_192F, { oidLastByte: 0x17, keyLength: 48 }],
+  [ck.CKP_SLH_DSA_SHA2_256S, { oidLastByte: 0x18, keyLength: 64 }],
+  [ck.CKP_SLH_DSA_SHA2_256F, { oidLastByte: 0x19, keyLength: 64 }],
+  [ck.CKP_SLH_DSA_SHAKE_128S, { oidLastByte: 0x1a, keyLength: 32 }],
+  [ck.CKP_SLH_DSA_SHAKE_128F, { oidLastByte: 0x1b, keyLength: 32 }],
+  [ck.CKP_SLH_DSA_SHAKE_192S, { oidLastByte: 0x1c, keyLength: 48 }],
+  [ck.CKP_SLH_DSA_SHAKE_192F, { oidLastByte: 0x1d, keyLength: 48 }],
+  [ck.CKP_SLH_DSA_SHAKE_256S, { oidLastByte: 0x1e, keyLength: 64 }],
+  [ck.CKP_SLH_DSA_SHAKE_256F, { oidLastByte: 0x1f, keyLength: 64 }],
+]);
+
+function encodeDerLength(len: number): Buffer {
+  if (len < 0x80) return Buffer.from([len]);
+  if (len < 0x100) return Buffer.from([0x81, len]);
+  return Buffer.from([0x82, (len >> 8) & 0xff, len & 0xff]);
+}
+
+function encodePqcSpkiDer(specMap: ReadonlyMap<bigint, { oidLastByte: number; keyLength: number }>, parameterSet: bigint, rawValue: Buffer, family: string): Buffer {
+  const spec = specMap.get(parameterSet);
+  if (!spec) throw new RangeError(`Unsupported ${family} parameter set: 0x${parameterSet.toString(16)}`);
+  if (rawValue.length !== spec.keyLength) {
+    throw new RangeError(`Unexpected ${family} public key length ${rawValue.length} (expected ${spec.keyLength})`);
+  }
+  // 2.16.840.1.101.3.4.3.<oidLastByte> with absent AlgorithmIdentifier parameters (RFC 9881 / FIPS 205).
+  const algId = Buffer.from([0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, spec.oidLastByte]);
+  const bitStringPayloadLen = rawValue.length + 1;
+  const bitStringHeader = Buffer.concat([Buffer.from([0x03]), encodeDerLength(bitStringPayloadLen), Buffer.from([0x00])]);
+  const bodyLen = algId.length + bitStringHeader.length + rawValue.length;
+  return Buffer.concat([Buffer.from([0x30]), encodeDerLength(bodyLen), algId, bitStringHeader, rawValue]);
+}
+
+export function encodeMlDsaSpkiDer(parameterSet: bigint, rawValue: Buffer): Buffer {
+  return encodePqcSpkiDer(ML_DSA_SPKI_SPEC, parameterSet, rawValue, "ML-DSA");
+}
+
+export function encodeSlhDsaSpkiDer(parameterSet: bigint, rawValue: Buffer): Buffer {
+  return encodePqcSpkiDer(SLH_DSA_SPKI_SPEC, parameterSet, rawValue, "SLH-DSA");
+}
+
+export class MlDsaPublicKey extends AsymmetricKey {
+  private constructor(session: Session, key: bigint, guard: typeof construction) {
+    super(session, key, guard);
+  }
+  static {
+    objectFactories.set(this, (session, key) => new MlDsaPublicKey(session, key, construction));
+  }
+  get parameterSet() {
+    return cached(this, ck.CKA_PARAMETER_SET, "bigint");
+  }
+  get value() {
+    return cached(this, ck.CKA_VALUE, "binary");
+  }
+  get publicKeyDer() {
+    return encodePqcSpkiDer(ML_DSA_SPKI_SPEC, this.parameterSet, this.value, "ML-DSA");
+  }
+  verify(data: Buffer, signature: Buffer, padding: string | PqcSignParameters = "Pure") {
+    return verify(this, data, signature, (native) => mldsaMechanism(native, padding));
+  }
+}
+
+export class MlDsaPrivateKey extends PrivateKey {
+  private constructor(session: Session, key: bigint, guard: typeof construction) {
+    super(session, key, guard);
+  }
+  static {
+    objectFactories.set(this, (session, key) => new MlDsaPrivateKey(session, key, construction));
+  }
+  get parameterSet() {
+    return cached(this, ck.CKA_PARAMETER_SET, "bigint");
+  }
+  get alwaysAuthenticate() {
+    return cached(this, ck.CKA_ALWAYS_AUTHENTICATE, "boolean");
+  }
+  sign(data: Buffer, padding: string | PqcSignParameters = "Pure", authentication?: Authentication) {
+    return crypt(this, "Sign", data, (native) => mldsaMechanism(native, padding), authentication);
+  }
+}
+
+export class SlhDsaPublicKey extends AsymmetricKey {
+  private constructor(session: Session, key: bigint, guard: typeof construction) {
+    super(session, key, guard);
+  }
+  static {
+    objectFactories.set(this, (session, key) => new SlhDsaPublicKey(session, key, construction));
+  }
+  get parameterSet() {
+    return cached(this, ck.CKA_PARAMETER_SET, "bigint");
+  }
+  get value() {
+    return cached(this, ck.CKA_VALUE, "binary");
+  }
+  get publicKeyDer() {
+    return encodePqcSpkiDer(SLH_DSA_SPKI_SPEC, this.parameterSet, this.value, "SLH-DSA");
+  }
+  verify(data: Buffer, signature: Buffer, padding: string | PqcSignParameters = "Pure") {
+    return verify(this, data, signature, (native) => slhdsaMechanism(native, padding));
+  }
+}
+
+export class SlhDsaPrivateKey extends PrivateKey {
+  private constructor(session: Session, key: bigint, guard: typeof construction) {
+    super(session, key, guard);
+  }
+  static {
+    objectFactories.set(this, (session, key) => new SlhDsaPrivateKey(session, key, construction));
+  }
+  get parameterSet() {
+    return cached(this, ck.CKA_PARAMETER_SET, "bigint");
+  }
+  get alwaysAuthenticate() {
+    return cached(this, ck.CKA_ALWAYS_AUTHENTICATE, "boolean");
+  }
+  sign(data: Buffer, padding: string | PqcSignParameters = "Pure", authentication?: Authentication) {
+    return crypt(this, "Sign", data, (native) => slhdsaMechanism(native, padding), authentication);
+  }
+}
+
 export class AES {
   #session: Session;
   constructor(session: Session) {
@@ -1025,6 +1170,18 @@ export class RSA extends KeyPairGenerator<RsaPublicKey, RsaPrivateKey> {
 export class ECDSA extends KeyPairGenerator<EcdsaPublicKey, EcdsaPrivateKey> {
   constructor(session: Session) {
     super(session, ck.CKM_EC_KEY_PAIR_GEN, EcdsaPublicKey, EcdsaPrivateKey);
+  }
+}
+
+export class MLDSA extends KeyPairGenerator<MlDsaPublicKey, MlDsaPrivateKey> {
+  constructor(session: Session) {
+    super(session, ck.CKM_ML_DSA_KEY_PAIR_GEN, MlDsaPublicKey, MlDsaPrivateKey);
+  }
+}
+
+export class SLHDSA extends KeyPairGenerator<SlhDsaPublicKey, SlhDsaPrivateKey> {
+  constructor(session: Session) {
+    super(session, ck.CKM_SLH_DSA_KEY_PAIR_GEN, SlhDsaPublicKey, SlhDsaPrivateKey);
   }
 }
 

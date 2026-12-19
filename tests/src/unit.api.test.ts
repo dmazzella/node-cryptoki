@@ -7,8 +7,8 @@ import { checkResult, nativeError } from "../../dist/native.js";
 
 await describe("Public API, ctypes ABI and URI validation", async () => {
   await it("ESM entry exposes the existing high-level API and frozen namespace", () => {
-    assert.equal(Object.keys(api).length, 53);
-    assert.equal(api.version, "0.1.1");
+    assert.equal(Object.keys(api).length, 64);
+    assert.equal(api.version, "0.2.0");
     assert(Object.isFrozen(api.cryptoki));
     for (const [name, value] of Object.entries(api.cryptoki)) assert.equal(Reflect.get(api, name), value, name);
   });
@@ -23,6 +23,10 @@ await describe("Public API, ctypes ABI and URI validation", async () => {
       [api.RsaPrivateKey, [...objectMethods, ...keyProperties, "modulus", "publicExponent", "alwaysAuthenticate", "sign", "createSign", "decrypt", "createDecrypt", "wrapKey", "unwrapKey"]],
       [api.EcdsaPublicKey, [...objectMethods, ...keyProperties, "params", "point", "verify", "createVerify", "wrapKey"]],
       [api.EcdsaPrivateKey, [...objectMethods, ...keyProperties, "params", "point", "alwaysAuthenticate", "sign", "createSign", "wrapKey", "unwrapKey"]],
+      [api.MlDsaPublicKey, [...objectMethods, ...keyProperties, "parameterSet", "value", "publicKeyDer", "verify", "wrapKey"]],
+      [api.MlDsaPrivateKey, [...objectMethods, ...keyProperties, "parameterSet", "alwaysAuthenticate", "sign", "wrapKey", "unwrapKey"]],
+      [api.SlhDsaPublicKey, [...objectMethods, ...keyProperties, "parameterSet", "value", "publicKeyDer", "verify", "wrapKey"]],
+      [api.SlhDsaPrivateKey, [...objectMethods, ...keyProperties, "parameterSet", "alwaysAuthenticate", "sign", "wrapKey", "unwrapKey"]],
       [api.Hash, ["update", "final", "digest", "cancel"]],
       [api.AesEncrypt, ["update", "encrypt", "cancel"]],
       [api.AesDecrypt, ["update", "decrypt", "cancel"]],

@@ -1,5 +1,5 @@
 import type { ck } from "./low-level/index.ts";
-import type { Object, Certificate, AesKey, RsaPublicKey, RsaPrivateKey, EcdsaPublicKey, EcdsaPrivateKey } from "./objects.ts";
+import type { Object, Certificate, AesKey, RsaPublicKey, RsaPrivateKey, EcdsaPublicKey, EcdsaPrivateKey, MlDsaPublicKey, MlDsaPrivateKey, SlhDsaPublicKey, SlhDsaPrivateKey } from "./objects.ts";
 import type { Session, Module, Slot } from "./runtime.ts";
 
 export type InterfaceVersion = "auto" | ck.CryptokiVersion;
@@ -90,9 +90,15 @@ export type AesMultipartParameters = { mode: "ECB" } | { mode: "CBC" | "CBC-PAD"
 
 export type AesParameters = AesMultipartParameters | { mode: "GCM"; iv: Buffer; aad?: Buffer; tagBits: number } | { mode: "CCM"; nonce: Buffer; aad?: Buffer; tagBytes: number; dataLength: number };
 
+export interface PqcSignParameters {
+  context?: Buffer;
+  hedge?: bigint;
+  prehash?: string;
+}
+
 export type AttributeValue = boolean | string | bigint | Buffer | null | bigint[];
 
-export type Pkcs11Object = Object | Certificate | AesKey | RsaPublicKey | RsaPrivateKey | EcdsaPublicKey | EcdsaPrivateKey;
+export type Pkcs11Object = Object | Certificate | AesKey | RsaPublicKey | RsaPrivateKey | EcdsaPublicKey | EcdsaPrivateKey | MlDsaPublicKey | MlDsaPrivateKey | SlhDsaPublicKey | SlhDsaPrivateKey;
 
 export type PropertyValue = boolean | string | bigint | Buffer | bigint[] | ObjectProperty[] | null;
 

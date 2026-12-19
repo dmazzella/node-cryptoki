@@ -110,6 +110,47 @@ export const RsaCryptMechanism: Readonly<Record<string, string>> = JSObject.free
 
 export const AesMechanism = JSObject.freeze({ AesEcb: "ECB", AesCbc: "CBC", AesOfb: "OFB", AesCtr: "CTR", AesGcm: "GCM", AesCcm: "CCM", AesXts: "XTS", AesCbcPad: "CBC-PAD" } as const);
 
+export const MlDsaParameterSet = JSObject.freeze({
+  MlDsa44: ck.CKP_ML_DSA_44,
+  MlDsa65: ck.CKP_ML_DSA_65,
+  MlDsa87: ck.CKP_ML_DSA_87,
+} as const);
+
+export const SlhDsaParameterSet = JSObject.freeze({
+  Sha2_128s: ck.CKP_SLH_DSA_SHA2_128S,
+  Shake_128s: ck.CKP_SLH_DSA_SHAKE_128S,
+  Sha2_128f: ck.CKP_SLH_DSA_SHA2_128F,
+  Shake_128f: ck.CKP_SLH_DSA_SHAKE_128F,
+  Sha2_192s: ck.CKP_SLH_DSA_SHA2_192S,
+  Shake_192s: ck.CKP_SLH_DSA_SHAKE_192S,
+  Sha2_192f: ck.CKP_SLH_DSA_SHA2_192F,
+  Shake_192f: ck.CKP_SLH_DSA_SHAKE_192F,
+  Sha2_256s: ck.CKP_SLH_DSA_SHA2_256S,
+  Shake_256s: ck.CKP_SLH_DSA_SHAKE_256S,
+  Sha2_256f: ck.CKP_SLH_DSA_SHA2_256F,
+  Shake_256f: ck.CKP_SLH_DSA_SHAKE_256F,
+} as const);
+
+export const HedgeType = JSObject.freeze({
+  Preferred: ck.CKH_HEDGE_PREFERRED,
+  Required: ck.CKH_HEDGE_REQUIRED,
+  DeterministicRequired: ck.CKH_DETERMINISTIC_REQUIRED,
+} as const);
+
+const pqcHashBits = ["224", "256", "384", "512", "3224", "3256", "3384", "3512"];
+
+export const MlDsaSignMechanism: Readonly<Record<string, string>> = JSObject.freeze({
+  Pure: "Pure",
+  MlDsa: "Pure",
+  ...JSObject.fromEntries(pqcHashBits.map((bits) => [`HashSha${bits}`, `SHA-${bits}`])),
+});
+
+export const SlhDsaSignMechanism: Readonly<Record<string, string>> = JSObject.freeze({
+  Pure: "Pure",
+  SlhDsa: "Pure",
+  ...JSObject.fromEntries(pqcHashBits.map((bits) => [`HashSha${bits}`, `SHA-${bits}`])),
+});
+
 export const WrapKeyMechanism: Readonly<Record<string, string>> = JSObject.freeze({
   AesKw: "AES-KW",
   AesKeyWrap: "AES-KEY-WRAP",

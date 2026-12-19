@@ -1,6 +1,6 @@
 {
   "name": "@node-ctypes/cryptoki",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Typed PKCS #11 2.20-3.2 bindings and high-level cryptography for Node.js, powered by node-ctypes",
   "author": "Damiano Mazzella",
   "license": "MIT",
@@ -53,6 +53,7 @@
     "test:unit": "npm run build && node --test \"tests/src/unit.*.test.ts\"",
     "test:types": "tsc -p tests/tsconfig.json && tsc -p tests/types/tsconfig.json",
     "test:provider": "npm run build && node --expose-gc --test --test-concurrency=1 \"tests/src/*.test.ts\"",
+    "compat:provider": "npm run build && node scripts/provider-compat.ts",
     "test:mirrored": "npm run build && npm run test:types && node scripts/test-mirrored.ts",
     "test:integration": "npm run build && node tests/scripts/softhsm-run.ts \"tests/src/token.*.test.ts\" \"tests/src/process.*.test.ts\"",
     "test:integration:mirrored": "npm run build && node scripts/test-mirrored.ts \"tests/src/token.*.test.ts\" \"tests/src/process.*.test.ts\"",

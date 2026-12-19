@@ -2,7 +2,7 @@ import * as ctypes from "node-ctypes";
 import { ck } from "./low-level/index.ts";
 import type { Native, NativeMemory, NativeTypes } from "./native.ts";
 import { hashData, constant, KeyDerivation } from "./constants.ts";
-import type { AesParameters } from "./types.ts";
+import type { AesParameters, PqcSignParameters } from "./types.ts";
 import { bytes, voidPointer } from "./native.ts";
 
 export interface Mechanism {
@@ -41,6 +41,70 @@ export function ecMechanism(native: Native, padding: string): Mechanism {
   if (!hashData.has(padding)) throw new TypeError(`Unsupported ECDSA mechanism ${padding}`);
   const suffix = padding.slice(4);
   return mechanism(native, constant(`CKM_ECDSA_SHA${suffix.length === 4 ? `3_${suffix.slice(1)}` : suffix}`));
+}
+
+const VALID_HEDGE_VARIANTS = new Set<bigint>([ck.CKH_HEDGE_PREFERRED, ck.CKH_HEDGE_REQUIRED, ck.CKH_DETERMINISTIC_REQUIRED]);
+
+const PQC_PREHASH_SUFFIXES: Readonly<Record<string, string>> = {
+  "SHA-224": "SHA224",
+  "SHA-256": "SHA256",
+  "SHA-384": "SHA384",
+  "SHA-512": "SHA512",
+  "SHA-3224": "SHA3_224",
+  "SHA-3256": "SHA3_256",
+  "SHA-3384": "SHA3_384",
+  "SHA-3512": "SHA3_512",
+};
+
+function pqcSignatureMechanism(native: Native, family: "ML_DSA" | "SLH_DSA", parameters: string | PqcSignParameters = "Pure"): Mechanism {
+  let prehash: string | undefined;
+  let context: Buffer | undefined;
+  let hedge: bigint | undefined;
+
+  if (typeof parameters === "string") {
+    if (parameters !== "Pure") prehash = parameters;
+  } else if (parameters && typeof parameters === "object" && !Array.isArray(parameters)) {
+    prehash = parameters.prehash;
+    context = parameters.context;
+    hedge = parameters.hedge;
+  } else {
+    throw new TypeError(`${family} mechanism must be a string or PqcSignParameters object`);
+  }
+
+  let mechId: bigint;
+  if (prehash === undefined || prehash === "Pure") {
+    mechId = constant(`CKM_${family}`);
+  } else {
+    const suffix = PQC_PREHASH_SUFFIXES[prehash];
+    if (!suffix) throw new TypeError(`Unsupported ${family} pre-hash mechanism ${prehash}`);
+    mechId = constant(`CKM_HASH_${family}_${suffix}`);
+  }
+
+  if (context === undefined && hedge === undefined) {
+    return mechanism(native, mechId);
+  }
+  const hedgeVariant = hedge ?? ck.CKH_HEDGE_PREFERRED;
+  if (typeof hedgeVariant !== "bigint" || !VALID_HEDGE_VARIANTS.has(hedgeVariant)) {
+    throw new TypeError(`Unsupported ${family} hedge variant`);
+  }
+  const ctx = context === undefined ? Buffer.alloc(0) : bytes(context, "context");
+  if (ctx.length > 255) {
+    throw new RangeError(`${family} context must not exceed 255 bytes`);
+  }
+  const param = new native.types.CK_SIGN_ADDITIONAL_CONTEXT(
+    hedgeVariant,
+    ctx.length > 0 ? ctypes.cast(ctx, native.types.CK_BYTE_PTR) : null,
+    BigInt(ctx.length),
+  );
+  return mechanism(native, mechId, param, ctx.length > 0 ? [ctx] : []);
+}
+
+export function mldsaMechanism(native: Native, parameters: string | PqcSignParameters = "Pure"): Mechanism {
+  return pqcSignatureMechanism(native, "ML_DSA", parameters);
+}
+
+export function slhdsaMechanism(native: Native, parameters: string | PqcSignParameters = "Pure"): Mechanism {
+  return pqcSignatureMechanism(native, "SLH_DSA", parameters);
 }
 
 function integer(value: number, name: string, min: number, max: number): number {

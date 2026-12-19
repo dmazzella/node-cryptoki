@@ -8,8 +8,9 @@
 [node-ctypes](https://www.npmjs.com/package/node-ctypes) — pure TypeScript, zero C++ compilation.
 
 - **Node.js 24+**, ESM, TypeScript declarations.
-- **High-level & low-level APIs**: `Module`, `Slot`, `Session`, automatic object classification (`Certificate`, `AesKey`, `Rsa*Key`, `Ecdsa*Key`), single-shot & multipart `AES`/`RSA`/`ECDSA`/`ECDH`/`Hash`/`Random`, RFC 7512 `URI` resolution, plus complete OASIS PKCS #11 3.2 `ck` bindings (`@node-ctypes/cryptoki/low-level`).
-- **Non-blocking & memory-safe**: serialized async calls (`callAsync`), sensitive buffer wiping (`fill(0)`), and full Electron mirrored-buffer (`NODE_CTYPES_NO_EXTERNAL_BUFFERS=1`) support.
+- **High-level & low-level APIs**: `Module`, `Slot`, `Session`, automatic object classification (`Certificate`, `AesKey`, `Rsa*Key`, `Ecdsa*Key`, `MlDsa*Key`, `SlhDsa*Key`), single-shot & multipart `AES`/`RSA`/`ECDSA`/`ECDH`/`MLDSA`/`SLHDSA`/`Hash`/`Random`, RFC 7512 `URI` resolution, plus complete OASIS PKCS #11 3.2 `ck` bindings (`@node-ctypes/cryptoki/low-level`).
+- **PKCS #11 v3.2 Post-Quantum Cryptography (`v0.2.0`)**: High-level `MLDSA` (`MlDsa44`/`65`/`87`) and `SLHDSA` (all 12 FIPS 205 parameter sets) key-pair generation via `CKA_PARAMETER_SET`, canonical DER `publicKeyDer` (SubjectPublicKeyInfo) export, pure & pre-hash signing/verification with optional `CK_SIGN_ADDITIONAL_CONTEXT` (`context`, `hedge`), and a reusable provider compatibility harness (`npm run compat:provider`).
+- **Non-blocking & memory-safe**: serialized async calls (`callAsync`), sensitive buffer wiping (`fill(0)`), session recovery/reload & `CKA_ID` rediscovery, and full Electron mirrored-buffer (`NODE_CTYPES_NO_EXTERNAL_BUFFERS=1`) support.
 
 ---
 

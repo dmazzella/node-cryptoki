@@ -23,9 +23,14 @@ import {
   AesMechanism,
   WrapKeyMechanism,
   EcdhMechanism,
+  MlDsaParameterSet,
+  SlhDsaParameterSet,
+  HedgeType,
+  MlDsaSignMechanism,
+  SlhDsaSignMechanism,
 } from "./constants.ts";
 import { Module, Slot, Session } from "./runtime.ts";
-import { ObjectProperties, Object, Certificate, Random, Hash, AES, AesKey, RSA, RsaPublicKey, RsaPrivateKey, ECDSA, EcdsaPublicKey, EcdsaPrivateKey, ECDH, Utils } from "./objects.ts";
+import { ObjectProperties, Object, Certificate, Random, Hash, AES, AesKey, RSA, RsaPublicKey, RsaPrivateKey, ECDSA, EcdsaPublicKey, EcdsaPrivateKey, MLDSA, MlDsaPublicKey, MlDsaPrivateKey, SLHDSA, SlhDsaPublicKey, SlhDsaPrivateKey, ECDH, Utils } from "./objects.ts";
 import { URI } from "./uri.ts";
 export type {
   InterfaceVersion,
@@ -42,6 +47,7 @@ export type {
   Authentication,
   AesMultipartParameters,
   AesParameters,
+  PqcSignParameters,
   AttributeValue,
   Pkcs11Object,
   PropertyValue,
@@ -75,6 +81,11 @@ export {
   RsaCryptMechanism,
   AesMechanism,
   WrapKeyMechanism,
+  MlDsaParameterSet,
+  SlhDsaParameterSet,
+  HedgeType,
+  MlDsaSignMechanism,
+  SlhDsaSignMechanism,
   LoginPolicy,
 } from "./constants.ts";
 export { Module, Slot, Session, Delay } from "./runtime.ts";
@@ -89,9 +100,15 @@ export {
   RsaPrivateKey,
   EcdsaPublicKey,
   EcdsaPrivateKey,
+  MlDsaPublicKey,
+  MlDsaPrivateKey,
+  SlhDsaPublicKey,
+  SlhDsaPrivateKey,
   AES,
   RSA,
   ECDSA,
+  MLDSA,
+  SLHDSA,
   ECDH,
   Hash,
   AesEncrypt,
@@ -122,6 +139,12 @@ export const cryptoki = JSObject.freeze({
   ECDSA,
   EcdsaPublicKey,
   EcdsaPrivateKey,
+  MLDSA,
+  MlDsaPublicKey,
+  MlDsaPrivateKey,
+  SLHDSA,
+  SlhDsaPublicKey,
+  SlhDsaPrivateKey,
   ECDH,
   Utils,
   URI,
@@ -148,10 +171,15 @@ export const cryptoki = JSObject.freeze({
   AesMechanism,
   WrapKeyMechanism,
   EcdhMechanism,
-  version: "0.1.1",
+  MlDsaParameterSet,
+  SlhDsaParameterSet,
+  HedgeType,
+  MlDsaSignMechanism,
+  SlhDsaSignMechanism,
+  version: "0.2.0",
 });
 
-export const version = "0.1.1";
+export const version = "0.2.0";
 
 export declare namespace cryptoki {
   type Module = InstanceType<typeof cryptoki.Module>;
@@ -170,6 +198,12 @@ export declare namespace cryptoki {
   type ECDSA = InstanceType<typeof cryptoki.ECDSA>;
   type EcdsaPublicKey = import("./objects.ts").EcdsaPublicKey;
   type EcdsaPrivateKey = import("./objects.ts").EcdsaPrivateKey;
+  type MLDSA = InstanceType<typeof cryptoki.MLDSA>;
+  type MlDsaPublicKey = import("./objects.ts").MlDsaPublicKey;
+  type MlDsaPrivateKey = import("./objects.ts").MlDsaPrivateKey;
+  type SLHDSA = InstanceType<typeof cryptoki.SLHDSA>;
+  type SlhDsaPublicKey = import("./objects.ts").SlhDsaPublicKey;
+  type SlhDsaPrivateKey = import("./objects.ts").SlhDsaPrivateKey;
   type ECDH = InstanceType<typeof cryptoki.ECDH>;
   type Utils = InstanceType<typeof cryptoki.Utils>;
   type URI = InstanceType<typeof cryptoki.URI>;
