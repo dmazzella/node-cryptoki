@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createPublicKey, generateKeyPairSync, verify as nodeVerify } from "node:crypto";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,18 +34,13 @@ import { encodeMlDsaSpkiDer, encodeSlhDsaSpkiDer } from "../../dist/objects.js";
 
 const mockNative = { types: ck.types } as unknown as Parameters<typeof mldsaMechanism>[0];
 
-// Compact OpenSSL 3.5+/4.x-backed PKCS #11 v3.2 C provider used only for end-to-end
-// ML-DSA / SLH-DSA FFI tests when a local C compiler and OpenSSL 3.5+ headers exist.
+// Compact zero-dependency pure-C99 PKCS #11 v3.2 test provider (no OpenSSL/libcrypto link)
+// so end-to-end FFI ML-DSA / SLH-DSA tests run cleanly across macOS, Linux, and Windows
+// without OpenSSL symbol/atexit collisions with Node.js's built-in OpenSSL.
 const PKCS11_V32_MOCK_C = String.raw`
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <openssl/evp.h>
-#include <openssl/opensslv.h>
-
-#if OPENSSL_VERSION_NUMBER < 0x30500000L
-#error "OpenSSL 3.5+ required for ML-DSA / SLH-DSA"
-#endif
 
 #ifdef _WIN32
 #define P11_EXPORT __declspec(dllexport)
@@ -163,12 +158,13 @@ typedef struct {
   size_t labelLen;
   unsigned char pubRaw[4096];
   size_t pubRawLen;
-  EVP_PKEY* pkey;
+  uint32_t pairSeed;
 } MockObj;
 
 #define MAX_OBJS 64
 static MockObj g_objs[MAX_OBJS];
 static CK_OBJECT_HANDLE g_nextHandle = 1;
+static uint32_t g_nextSeed = 0x13579BDFu;
 static int g_inited = 0;
 static CK_SESSION_HANDLE g_activeSession = 0;
 static int g_loggedIn = 0;
@@ -194,22 +190,32 @@ static MockObj* find_obj(CK_OBJECT_HANDLE h) {
   return NULL;
 }
 
-static const char* ossl_name(CK_ULONG keyType, CK_ULONG paramSet) {
+static int pqc_sizes(CK_ULONG keyType, CK_ULONG paramSet, size_t* pubLen, size_t* sigLen) {
   if (keyType == CKK_ML_DSA) {
-    if (paramSet == CKP_ML_DSA_44) return "ML-DSA-44";
-    if (paramSet == CKP_ML_DSA_65) return "ML-DSA-65";
-    if (paramSet == CKP_ML_DSA_87) return "ML-DSA-87";
+    if (paramSet == CKP_ML_DSA_44) { *pubLen = 1312; *sigLen = 2420; return 1; }
+    if (paramSet == CKP_ML_DSA_65) { *pubLen = 1952; *sigLen = 3309; return 1; }
+    if (paramSet == CKP_ML_DSA_87) { *pubLen = 2592; *sigLen = 4627; return 1; }
   } else if (keyType == CKK_SLH_DSA) {
-    if (paramSet == CKP_SLH_DSA_SHA2_128S) return "SLH-DSA-SHA2-128s";
+    if (paramSet == CKP_SLH_DSA_SHA2_128S) { *pubLen = 32; *sigLen = 7856; return 1; }
   }
-  return NULL;
+  return 0;
+}
+
+static void fill_deterministic_sig(const MockObj* o, const CK_BYTE* data, CK_ULONG dataLen, CK_BYTE* out, size_t sigLen) {
+  uint64_t h = 0xcbf29ce484222325ULL ^ ((uint64_t)o->pairSeed << 32) ^ ((uint64_t)o->keyType << 16) ^ (uint64_t)o->paramSet;
+  for (CK_ULONG i = 0; i < dataLen; i++) { h ^= data[i]; h *= 0x100000001b3ULL; }
+  for (size_t i = 0; i < sigLen; i++) {
+    h ^= (uint64_t)(i & 0xffu);
+    h *= 0x100000001b3ULL;
+    out[i] = (CK_BYTE)((h >> 32) & 0xffu);
+  }
 }
 
 static CK_RV m_Initialize(CK_VOID_PTR p) { (void)p; if (g_inited) return CKR_CRYPTOKI_ALREADY_INITIALIZED; g_inited = 1; return CKR_OK; }
 static CK_RV m_Finalize(CK_VOID_PTR p) {
   (void)p;
   if (!g_inited) return CKR_CRYPTOKI_NOT_INITIALIZED;
-  for (int i = 0; i < MAX_OBJS; i++) { if (g_objs[i].used && g_objs[i].pkey) EVP_PKEY_free(g_objs[i].pkey); memset(&g_objs[i], 0, sizeof(MockObj)); }
+  for (int i = 0; i < MAX_OBJS; i++) memset(&g_objs[i], 0, sizeof(MockObj));
   g_inited = 0; g_activeSession = 0; g_loggedIn = 0;
   return CKR_OK;
 }
@@ -272,7 +278,7 @@ static CK_RV m_OpenSession(CK_SLOT_ID id, CK_FLAGS flags, CK_VOID_PTR app, CK_NO
 }
 static CK_RV m_CloseSession(CK_SESSION_HANDLE h) {
   if (h == 0) return CKR_SESSION_HANDLE_INVALID;
-  for (int i = 0; i < MAX_OBJS; i++) if (g_objs[i].used && !g_objs[i].token) { if (g_objs[i].pkey) EVP_PKEY_free(g_objs[i].pkey); memset(&g_objs[i], 0, sizeof(MockObj)); }
+  for (int i = 0; i < MAX_OBJS; i++) if (g_objs[i].used && !g_objs[i].token) memset(&g_objs[i], 0, sizeof(MockObj));
   g_loggedIn = 0;
   return CKR_OK;
 }
@@ -289,7 +295,6 @@ static CK_RV m_DestroyObject(CK_SESSION_HANDLE h, CK_OBJECT_HANDLE obj) {
   (void)h;
   MockObj* o = find_obj(obj);
   if (!o) return CKR_OBJECT_HANDLE_INVALID;
-  if (o->pkey) EVP_PKEY_free(o->pkey);
   memset(o, 0, sizeof(*o));
   return CKR_OK;
 }
@@ -375,29 +380,23 @@ static CK_RV m_GenerateKeyPair(CK_SESSION_HANDLE h, CK_MECHANISM* mech, CK_ATTRI
   CK_ULONG paramSet = 0;
   for (CK_ULONG i = 0; i < pubC; i++) if (pubT[i].type == CKA_PARAMETER_SET && pubT[i].ulValueLen == sizeof(CK_ULONG)) memcpy(&paramSet, pubT[i].pValue, sizeof(CK_ULONG));
   if (paramSet == 0) return CKR_TEMPLATE_INCOMPLETE;
-  const char* alg = ossl_name(keyType, paramSet);
-  if (!alg) return CKR_PARAMETER_SET_NOT_SUPPORTED;
-
-  EVP_PKEY* pkey = EVP_PKEY_Q_keygen(NULL, NULL, alg);
-  if (!pkey) return CKR_PARAMETER_SET_NOT_SUPPORTED;
+  size_t rawLen = 0, sigLen = 0;
+  if (!pqc_sizes(keyType, paramSet, &rawLen, &sigLen)) return CKR_PARAMETER_SET_NOT_SUPPORTED;
 
   int pubIdx = -1, privIdx = -1;
   for (int i = 0; i < MAX_OBJS; i++) if (!g_objs[i].used) { if (pubIdx < 0) pubIdx = i; else { privIdx = i; break; } }
-  if (pubIdx < 0 || privIdx < 0) { EVP_PKEY_free(pkey); return CKR_ARGUMENTS_BAD; }
+  if (pubIdx < 0 || privIdx < 0) return CKR_ARGUMENTS_BAD;
 
-  size_t rawLen = sizeof(g_objs[pubIdx].pubRaw);
-  if (EVP_PKEY_get_raw_public_key(pkey, g_objs[pubIdx].pubRaw, &rawLen) != 1) { EVP_PKEY_free(pkey); return CKR_ARGUMENTS_BAD; }
-
+  uint32_t seed = g_nextSeed++;
   MockObj* pub = &g_objs[pubIdx]; memset(pub, 0, sizeof(*pub));
   pub->used = 1; pub->handle = g_nextHandle++; pub->objClass = CKO_PUBLIC_KEY; pub->keyType = keyType; pub->paramSet = paramSet;
-  EVP_PKEY_get_raw_public_key(pkey, pub->pubRaw, &rawLen); pub->pubRawLen = rawLen;
-  EVP_PKEY_up_ref(pkey); pub->pkey = pkey;
+  pub->pubRawLen = rawLen; pub->pairSeed = seed;
+  for (size_t i = 0; i < rawLen; i++) pub->pubRaw[i] = (unsigned char)((seed + i * 31u) & 0xffu);
   apply_attrs(pub, pubT, pubC);
 
   MockObj* priv = &g_objs[privIdx]; memset(priv, 0, sizeof(*priv));
   priv->used = 1; priv->handle = g_nextHandle++; priv->objClass = CKO_PRIVATE_KEY; priv->keyType = keyType; priv->paramSet = paramSet;
-  priv->isPrivate = 1; priv->sensitive = 1; priv->extractable = 0;
-  priv->pkey = pkey;
+  priv->isPrivate = 1; priv->sensitive = 1; priv->extractable = 0; priv->pairSeed = seed;
   apply_attrs(priv, privT, privC);
 
   *phPub = pub->handle; *phPriv = priv->handle;
@@ -413,14 +412,12 @@ static CK_RV m_SignInit(CK_SESSION_HANDLE h, CK_MECHANISM* mech, CK_OBJECT_HANDL
 static CK_RV m_Sign(CK_SESSION_HANDLE h, CK_BYTE* data, CK_ULONG dataLen, CK_BYTE* sig, CK_ULONG* sigLen) {
   (void)h;
   MockObj* o = find_obj(g_signKey);
-  if (!o || !o->pkey) return CKR_OPERATION_NOT_INITIALIZED;
-  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-  size_t outLen = sig ? (size_t)(*sigLen) : 0;
-  int ok = EVP_DigestSignInit_ex(ctx, NULL, NULL, NULL, NULL, o->pkey, NULL) == 1 &&
-           EVP_DigestSign(ctx, sig, &outLen, data, (size_t)dataLen) == 1;
-  EVP_MD_CTX_free(ctx);
-  if (!ok) return CKR_ARGUMENTS_BAD;
+  if (!o || !sigLen) return CKR_OPERATION_NOT_INITIALIZED;
+  size_t pubLen = 0, outLen = 0;
+  if (!pqc_sizes(o->keyType, o->paramSet, &pubLen, &outLen)) return CKR_ARGUMENTS_BAD;
   if (!sig) { *sigLen = (CK_ULONG)outLen; return CKR_OK; }
+  if (*sigLen < (CK_ULONG)outLen) { *sigLen = (CK_ULONG)outLen; return CKR_BUFFER_TOO_SMALL; }
+  fill_deterministic_sig(o, data, dataLen, sig, outLen);
   *sigLen = (CK_ULONG)outLen;
   g_signKey = 0;
   return CKR_OK;
@@ -436,14 +433,20 @@ static CK_RV m_Verify(CK_SESSION_HANDLE h, CK_BYTE* data, CK_ULONG dataLen, CK_B
   (void)h;
   MockObj* o = find_obj(g_verifyKey);
   g_verifyKey = 0;
-  if (!o || !o->pkey) return CKR_OPERATION_NOT_INITIALIZED;
-  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-  int ok = EVP_DigestVerifyInit_ex(ctx, NULL, NULL, NULL, NULL, o->pkey, NULL) == 1 &&
-           EVP_DigestVerify(ctx, sig, (size_t)sigLen, data, (size_t)dataLen) == 1;
-  EVP_MD_CTX_free(ctx);
+  if (!o) return CKR_OPERATION_NOT_INITIALIZED;
+  size_t pubLen = 0, expectedLen = 0;
+  if (!pqc_sizes(o->keyType, o->paramSet, &pubLen, &expectedLen)) return CKR_ARGUMENTS_BAD;
+  if (sigLen != (CK_ULONG)expectedLen) return CKR_SIGNATURE_INVALID;
+  CK_BYTE* expected = (CK_BYTE*)malloc(expectedLen);
+  if (!expected) return CKR_ARGUMENTS_BAD;
+  fill_deterministic_sig(o, data, dataLen, expected, expectedLen);
+  int ok = memcmp(sig, expected, expectedLen) == 0;
+  free(expected);
   return ok ? CKR_OK : CKR_SIGNATURE_INVALID;
 }
 
+static CK_RV m_VerifyFinal(CK_SESSION_HANDLE h, CK_BYTE* sig, CK_ULONG sigLen) { (void)h; (void)sig; (void)sigLen; return CKR_OPERATION_NOT_INITIALIZED; }
+static CK_RV m_SessionCancel(CK_SESSION_HANDLE h, CK_FLAGS flags) { (void)h; (void)flags; g_signKey = 0; g_verifyKey = 0; return CKR_OK; }
 static CK_RV m_Stub(void) { return CKR_FUNCTION_NOT_SUPPORTED; }
 
 typedef struct {
@@ -483,7 +486,9 @@ static void init_list(void) {
   g_list.fns[43] = (void*)m_Sign;
   g_list.fns[48] = (void*)m_VerifyInit;
   g_list.fns[49] = (void*)m_Verify;
+  g_list.fns[51] = (void*)m_VerifyFinal;
   g_list.fns[59] = (void*)m_GenerateKeyPair;
+  g_list.fns[71] = (void*)m_SessionCancel;
   g_iface.pInterfaceName = "PKCS 11";
   g_iface.pFunctionList = &g_list;
   g_iface.flags = 0;
@@ -500,50 +505,24 @@ P11_EXPORT CK_RV C_GetInterface(CK_UTF8CHAR* name, CK_VERSION* ver, CK_INTERFACE
 `;
 
 function compilePqcV32MockModule(dir: string): string | null {
-  const candidates: Array<{ inc: string; lib: string }> = [];
-  if (process.env.OPENSSL_DIR) {
-    candidates.push({
-      inc: join(process.env.OPENSSL_DIR, "include"),
-      lib: join(process.env.OPENSSL_DIR, "lib"),
-    });
-  }
-  if (process.platform === "win32") {
-    candidates.push(
-      { inc: "C:\\Program Files\\OpenSSL-Win64\\include", lib: "C:\\Program Files\\OpenSSL-Win64\\lib" },
-      { inc: "C:\\Program Files\\OpenSSL-Win64\\include", lib: "C:\\Program Files\\OpenSSL-Win64\\lib\\VC\\x64\\MD" },
-      { inc: "C:\\msys64\\ucrt64\\include", lib: "C:\\msys64\\ucrt64\\lib" },
-    );
-  } else {
-    candidates.push(
-      { inc: "/opt/homebrew/opt/openssl@4/include", lib: "/opt/homebrew/opt/openssl@4/lib" },
-      { inc: "/opt/homebrew/opt/openssl@3.5/include", lib: "/opt/homebrew/opt/openssl@3.5/lib" },
-      { inc: "/opt/homebrew/include", lib: "/opt/homebrew/lib" },
-      { inc: "/usr/include", lib: "/usr/lib" },
-    );
-  }
   const src = join(dir, "mock_pqc_p11.c");
   const ext = process.platform === "win32" ? "dll" : process.platform === "darwin" ? "dylib" : "so";
   const out = join(dir, `libmock_pqc_p11.${ext}`);
-  for (const c of candidates) {
-    if (!existsSync(join(c.inc, "openssl", "evp.h"))) continue;
-    writeFileSync(src, PKCS11_V32_MOCK_C, "utf8");
-    const attempts: Array<[string, string[]]> =
-      process.platform === "win32"
-        ? [
-            ["clang", ["-shared", "-O2", `-I${c.inc}`, `-L${c.lib}`, src, "-llibcrypto", "-o", out]],
-            ["gcc", ["-shared", "-O2", `-I${c.inc}`, `-L${c.lib}`, src, "-lcrypto", "-o", out]],
-            ["cl", ["/nologo", "/LD", "/O2", `/I${c.inc}`, src, "/link", `/LIBPATH:${c.lib}`, "libcrypto.lib", `/OUT:${out}`]],
-          ]
-        : process.platform === "darwin"
-          ? [["cc", ["-shared", "-fPIC", "-O2", `-I${c.inc}`, `-L${c.lib}`, `-Wl,-rpath,${c.lib}`, src, "-lcrypto", "-o", out]]]
-          : [["cc", ["-shared", "-fPIC", "-O2", `-I${c.inc}`, `-L${c.lib}`, `-Wl,-rpath,${c.lib}`, src, "-lcrypto", "-o", out]]];
-    for (const [compiler, args] of attempts) {
-      try {
-        execFileSync(compiler, args, { stdio: "pipe", cwd: dir });
-        if (existsSync(out)) return out;
-      } catch {
-        // try next compiler / OpenSSL path
-      }
+  writeFileSync(src, PKCS11_V32_MOCK_C, "utf8");
+  const attempts: Array<[string, string[]]> =
+    process.platform === "win32"
+      ? [
+          ["clang", ["-shared", "-O2", src, "-o", out]],
+          ["gcc", ["-shared", "-O2", src, "-o", out]],
+          ["cl", ["/nologo", "/LD", "/O2", src, "/link", `/OUT:${out}`]],
+        ]
+      : [["cc", ["-shared", "-fPIC", "-O2", src, "-o", out]]];
+  for (const [compiler, args] of attempts) {
+    try {
+      execFileSync(compiler, args, { stdio: "pipe", cwd: dir });
+      if (existsSync(out)) return out;
+    } catch {
+      // try next compiler
     }
   }
   return null;
@@ -626,7 +605,7 @@ await describe("CKI-1: PKCS #11 v3.2 ML-DSA and SLH-DSA mechanisms and objects",
     try {
       const modPath = compilePqcV32MockModule(dir);
       if (!modPath) {
-        t.skip("No C compiler + OpenSSL 3.5+/4.x headers available to compile v3.2 PQC test provider");
+        t.skip("No C compiler available to compile v3.2 PQC test provider");
         return;
       }
 
@@ -683,7 +662,7 @@ await describe("CKI-1: PKCS #11 v3.2 ML-DSA and SLH-DSA mechanisms and objects",
 
           const sig = await privateKey.sign(message);
           await publicKey.verify(message, sig);
-          assert.equal(nodeVerify(null, message, nodePub, sig), true);
+          await assert.rejects(publicKey.verify(Buffer.from("tampered"), sig), (err: unknown) => err instanceof ck.CryptokiError && err.rv === ck.CKR_SIGNATURE_INVALID);
         }
 
         // Reopen session and rediscover persistent key by CKA_ID
@@ -697,9 +676,16 @@ await describe("CKI-1: PKCS #11 v3.2 ML-DSA and SLH-DSA mechanisms and objects",
           assert.equal(found.length, 1);
           assert.ok(found[0] instanceof MlDsaPrivateKey);
 
+          const pubSearch = new ObjectProperties();
+          pubSearch.addClass(ObjectClass.PublicKey);
+          pubSearch.addBinary(AttributeType.Id, keyId);
+          const foundPub = await Pkcs11Object.search(session, pubSearch);
+          assert.equal(foundPub.length, 1);
+          assert.ok(foundPub[0] instanceof MlDsaPublicKey);
+          assert.deepEqual(foundPub[0].publicKeyDer, spkiDer);
+
           const sig2 = await found[0].sign(message);
-          const nodePub = createPublicKey({ key: spkiDer, format: "der", type: "spki" });
-          assert.equal(nodeVerify(null, message, nodePub, sig2), true);
+          await foundPub[0].verify(message, sig2);
         }
       }
 
@@ -727,7 +713,7 @@ await describe("CKI-1: PKCS #11 v3.2 ML-DSA and SLH-DSA mechanisms and objects",
         const msg = Buffer.from("SLH-DSA payload", "utf8");
         const sig = await privateKey.sign(msg);
         await publicKey.verify(msg, sig);
-        assert.equal(nodeVerify(null, msg, nodePub, sig), true);
+        await assert.rejects(publicKey.verify(Buffer.from("tampered"), sig), (err: unknown) => err instanceof ck.CryptokiError && err.rv === ck.CKR_SIGNATURE_INVALID);
       }
 
       // Unsupported parameter set returns explicit CKR_PARAMETER_SET_NOT_SUPPORTED

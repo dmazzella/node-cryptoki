@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 
 import { AES, AttributeType, ECDSA, Object as Pkcs11Object, ObjectClass, ObjectProperties, Session, UserType } from "@node-ctypes/cryptoki";
@@ -7,6 +7,7 @@ import { ck } from "@node-ctypes/cryptoki/low-level";
 import { findTestSlot, openTestToken, skipIfDestructive } from "./support/index.ts";
 
 const P256_OID_DER = Buffer.from("06082a8648ce3d030107", "hex");
+const sha256 = (data: string) => createHash("sha256").update(data).digest();
 
 await describe("CKI-3: Session failure, handle invalidation, reload rediscovery, and wrapping boundaries", async () => {
   await it("invalidates key handles cleanly after session close and rejects stale handles without crashing", async () => {
@@ -27,13 +28,13 @@ await describe("CKI-3: Session failure, handle invalidation, reload rediscovery,
     privProps.addBool(AttributeType.Sign, true);
 
     const { privateKey } = await new ECDSA(session).generateKeyPair(pubProps, privProps);
-    const sigBefore = await privateKey.sign(Buffer.from("before-close"), "SHA-256");
+    const sigBefore = await privateKey.sign(sha256("before-close"), "Raw");
     assert.ok(sigBefore.length > 0);
 
     await session.close();
 
     // Using the invalidated handle after session close must fail deterministically.
-    await assert.rejects(async () => privateKey.sign(Buffer.from("after-close"), "SHA-256"), /closed|detached|invalid/i);
+    await assert.rejects(async () => privateKey.sign(sha256("after-close"), "Raw"), /closed|detached|invalid/i);
   });
 
   await it("rediscovers persistent CKA_TOKEN keys by CKA_ID after module reload and session reopen", async (t) => {
@@ -83,9 +84,9 @@ await describe("CKI-3: Session failure, handle invalidation, reload rediscovery,
     const foundPub = await Pkcs11Object.search(session, searchPub);
     assert.equal(foundPub.length, 1);
 
-    const payload = Buffer.from("post-reload-sign");
-    const sig = await (foundPriv[0] as { sign: (d: Buffer, p: string) => Promise<Buffer> }).sign(payload, "SHA-256");
-    await (foundPub[0] as { verify: (d: Buffer, s: Buffer, p: string) => Promise<void> }).verify(payload, sig, "SHA-256");
+    const payload = sha256("post-reload-sign");
+    const sig = await (foundPriv[0] as { sign: (d: Buffer, p: string) => Promise<Buffer> }).sign(payload, "Raw");
+    await (foundPub[0] as { verify: (d: Buffer, s: Buffer, p: string) => Promise<void> }).verify(payload, sig, "Raw");
 
     await foundPriv[0].destroy();
     await foundPub[0].destroy();
